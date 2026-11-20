@@ -2301,12 +2301,8 @@ nav_options = [
     "Reviewer POV",
     "AE POV",
     "EIC POV",
-    "AI Scientist Reviews",
     "Recommendation Center",
     "Communications",
-    "Scenario Lab",
-    "Source Comparison",
-    "Data Explorer",
 ]
 
 selected_tab = st.segmented_control(
