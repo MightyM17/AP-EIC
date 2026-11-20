@@ -7245,7 +7245,7 @@ if selected_tab == "Comparision":
     )
 
     comparison_dir = Path(
-        "/Users/mithilbavishi/Desktop/Mithil/AI_Scientist/source_comparison_experiment/outputs"
+        "/Users/Param/Desktop/SBU/AP/AI_Scientist/source_comparison_experiment/outputs"
     )
 
     reviews_file = comparison_dir / "SourceComparisonReviews.csv"

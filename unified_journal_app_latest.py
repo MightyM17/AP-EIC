@@ -20,12 +20,22 @@
 
 from __future__ import annotations
 
+
+from journal_scatter_time3x import (
+    stretch_journal_frames,
+    render_review_turnaround_scatter,
+    render_reviewer_efficiency_scatter,
+)
+
 import ast
 import json
 import os
 import uuid
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+from paper_first_email_assistant import render_paper_first_email_assistant
+import re
 
 import numpy as np
 import pandas as pd
@@ -51,13 +61,13 @@ except Exception:
 # ================================================================
 
 RANDOM_SEED = 42
-BUILD_VERSION = "2.0"
+BUILD_VERSION = "3.0-review-scatter"
 SIMULATION_REFERENCE_DATE = pd.Timestamp(os.environ.get("SIMULATION_REFERENCE_DATE", "2026-10-15"))
 APP_DIR = Path(__file__).resolve().parent
 AI_SCIENTIST_DIR = Path(
     os.environ.get(
         "AI_SCIENTIST_DIR",
-        "/Users/mithilbavishi/Desktop/Mithil/AI_Scientist",
+        "/Users/Param/Desktop/SBU/AP/AI_Scientist",
     )
 )
 
@@ -1067,6 +1077,15 @@ def build_unified_journal(force: bool = False) -> Dict:
     # representative intervention scenarios while preserving empirical duration shapes.
     papers, assignments, unified_reviews, scenario_catalog = retime_journal_for_active_snapshot(
         papers, assignments, unified_reviews, reviewer_pool, workflow_paper, rng
+    )
+
+
+    # Stretch ALL timeline events together around the common snapshot date.
+    # The stage mix at SIMULATION_REFERENCE_DATE stays the same.
+    papers, assignments, unified_reviews = stretch_journal_frames(
+        papers, assignments, unified_reviews,
+        reference_date=SIMULATION_REFERENCE_DATE,
+        factor=3.0,
     )
 
     # Reviewer summary stats.
@@ -2367,6 +2386,14 @@ if selected_tab == "Journal Overview":
         )
         st.plotly_chart(fig, use_container_width=True)
 
+    render_review_turnaround_scatter(
+        papers=paper_state,
+        assignments=assignment_state,
+        reviews=reviews,
+        snapshot=snapshot,
+        recommendations=recs,
+    )
+
     st.subheader("Highest-priority manuscripts")
     top = recs[recs["ResolutionStateAsOf"].eq("Active")].sort_values("CombinedPriorityScore", ascending=False)
     cols = [
@@ -2470,6 +2497,13 @@ if selected_tab == "Paper POV":
 
 if selected_tab == "Reviewer POV":
     st.subheader("Reviewer POV")
+
+
+    render_reviewer_efficiency_scatter(
+        reviewers=reviewers,
+        assignments=assignment_state,
+        snapshot=snapshot,
+    )
 
     reviewer_options = sorted(reviewers["ReviewerID"].astype(str).unique())
     rid = st.selectbox("Select reviewer", reviewer_options, key="reviewer_pov_select")
@@ -2847,222 +2881,14 @@ if selected_tab == "Recommendation Center":
 # ================================================================
 
 if selected_tab == "Communications":
-    st.subheader("AE Communications")
-    st.caption(
-        "Drafts are generated automatically from the live manuscript/reviewer state. "
-        "They are mock messages only: nothing is sent, and the AE can edit every field before saving."
+    render_paper_first_email_assistant(
+        papers=paper_state,
+        assignments=assignment_state,
+        reviews=reviews,
+        reviewers=reviewers,
+        snapshot=snapshot,
+        messages_file=MESSAGES_FILE,
     )
-
-    active_recs = recs[recs["ResolutionStateAsOf"] == "Active"].copy()
-
-    if active_recs.empty:
-        st.info("No active papers at this snapshot.")
-    else:
-        paper_choices = {
-            f"{int(row.PaperID)} — {row.PaperTitle}": int(row.PaperID)
-            for row in active_recs.sort_values("CombinedPriorityScore", ascending=False).itertuples()
-        }
-        paper_label = st.selectbox("Select active manuscript", list(paper_choices.keys()), key="comm_paper")
-        pid = paper_choices[paper_label]
-
-        p = paper_state[paper_state["PaperID"] == pid].iloc[0]
-        prec = active_recs[active_recs["PaperID"] == pid].iloc[0]
-        pa = assignment_state[assignment_state["PaperID"] == pid].copy()
-
-        st.info(
-            f"**System recommendation:** {prec['RuleRecommendedAction']}  \n"
-            f"**Expected outcome:** {prec.get('RecommendedOutcome', '')}  \n"
-            f"**Why:** {prec['RuleExplanation']}"
-        )
-
-        c1, c2 = st.columns(2)
-        with c1:
-            tone = st.selectbox(
-                "Tone",
-                ["Professional", "Warm", "Concise", "Firm", "Final reminder"],
-                key="comm_tone",
-            )
-        with c2:
-            custom_instruction = st.text_input(
-                "Optional note to include",
-                value="",
-                placeholder="e.g., offer a 3-day extension or ask for confirmation today",
-                key="comm_custom_instruction",
-            )
-
-        disagreement_case = (
-            str(prec["RuleRecommendedAction"]).lower().find("adjudicat") >= 0
-            or float(prec.get("ReviewScoreRange", 0) or 0) >= 2.0
-        )
-
-        suggested = recommend_reviewer(
-            pid,
-            reviewers,
-            assignments,
-            snapshot,
-            prefer_balanced=disagreement_case,
-        )
-
-        if suggested is not None:
-            st.caption(
-                f"Suggested reviewer: {suggested['ReviewerID']} — "
-                f"{suggested.get('ReviewerPersona', '')} · "
-                f"active workload {int(suggested.get('ActiveWorkload', 0))}"
-            )
-
-        draft_modes = ["Message current reviewer"]
-        if suggested is not None:
-            draft_modes.append("Invite replacement reviewer")
-        if disagreement_case and suggested is not None:
-            draft_modes.append("Invite adjudicating reviewer")
-
-        mode = st.radio("Draft purpose", draft_modes, horizontal=True, key="comm_mode")
-
-        assignment_id = ""
-        scenario = ""
-        to_reviewer = ""
-
-        if mode == "Message current reviewer":
-            selectable = pa[
-                pa["AssignmentStatusAsOf"].isin(
-                    ["Overdue", "No response", "Declined", "Invitation pending", "In review", "Submitted"]
-                )
-            ].copy()
-
-            if selectable.empty:
-                st.info("No reviewer assignment is available for a communication draft.")
-                st.stop()
-
-            # Put actionable assignments first.
-            status_rank = {
-                "Overdue": 0,
-                "No response": 1,
-                "Declined": 2,
-                "Invitation pending": 3,
-                "In review": 4,
-                "Submitted": 5,
-            }
-            selectable["_rank"] = selectable["AssignmentStatusAsOf"].map(status_rank).fillna(9)
-            selectable = selectable.sort_values(["_rank", "DaysOverdueAsOf"], ascending=[True, False])
-
-            assign_options = {
-                f"{row.AssignmentID} — {row.ReviewerID} — {row.AssignmentStatusAsOf}": row.AssignmentID
-                for row in selectable.itertuples()
-            }
-            assign_label = st.selectbox("Reviewer assignment", list(assign_options.keys()), key="comm_assignment")
-            assignment_id = assign_options[assign_label]
-            a = selectable[selectable["AssignmentID"] == assignment_id].iloc[0]
-            scenario, subject, body = generate_mock_message(
-                p,
-                a,
-                tone,
-                snapshot,
-                suggested_reviewer=suggested,
-                custom_instruction=custom_instruction,
-            )
-            to_reviewer = str(a["ReviewerID"])
-
-        elif mode == "Invite replacement reviewer":
-            subject, body = generate_reviewer_invitation(
-                p,
-                suggested,
-                tone,
-                purpose="Replacement review",
-                custom_instruction=custom_instruction,
-            )
-            scenario = "Invite replacement reviewer"
-            to_reviewer = str(suggested["ReviewerID"])
-
-        else:
-            subject, body = generate_reviewer_invitation(
-                p,
-                suggested,
-                tone,
-                purpose="Adjudicating review",
-                custom_instruction=custom_instruction,
-            )
-            scenario = "Disagreement — invite adjudicating reviewer"
-            to_reviewer = str(suggested["ReviewerID"])
-
-        # Streamlit keeps widget state across reruns. Use a context signature so
-        # changing paper/reviewer/tone automatically regenerates a fresh draft,
-        # while subsequent typing remains editable.
-        signature = "|".join(
-            [
-                str(pid),
-                str(assignment_id),
-                str(to_reviewer),
-                str(mode),
-                str(tone),
-                str(snapshot.date()),
-                str(custom_instruction),
-            ]
-        )
-
-        if st.session_state.get("comm_draft_signature") != signature:
-            st.session_state["comm_draft_signature"] = signature
-            st.session_state["comm_subject_edit"] = subject
-            st.session_state["comm_body_edit"] = body
-
-        regen_col, info_col = st.columns([1, 4])
-        with regen_col:
-            if st.button("Regenerate draft", key="comm_regenerate"):
-                st.session_state["comm_subject_edit"] = subject
-                st.session_state["comm_body_edit"] = body
-                st.rerun()
-        with info_col:
-            st.caption(f"Detected scenario: {scenario}")
-
-        st.markdown("#### Editable mock message")
-        st.text_input("From", value=str(p["HandlingAssociateEditorID"]), disabled=True)
-        st.text_input("To", value=str(to_reviewer), disabled=True)
-        st.text_input("CC", value=str(p["HandlingEIC_ID"]), disabled=True)
-        edited_subject = st.text_input("Subject", key="comm_subject_edit")
-        edited_body = st.text_area("Body", height=360, key="comm_body_edit")
-
-        save_col, reset_col = st.columns([1, 1])
-        with save_col:
-            if st.button("Save mock draft", key="comm_save"):
-                append_csv_row(
-                    MESSAGES_FILE,
-                    {
-                        "MessageID": f"MSG-{uuid.uuid4().hex[:8]}",
-                        "CreatedAt": pd.Timestamp.now().isoformat(),
-                        "PaperID": pid,
-                        "AssignmentID": assignment_id,
-                        "FromEditorID": p["HandlingAssociateEditorID"],
-                        "ToReviewerID": to_reviewer,
-                        "CCEditorID": p["HandlingEIC_ID"],
-                        "Tone": tone,
-                        "Scenario": scenario,
-                        "Subject": edited_subject,
-                        "Body": edited_body,
-                    },
-                )
-                st.success("Mock draft saved to Unified_Journal/Messages.csv.")
-
-        with reset_col:
-            if st.button("Reset to generated draft", key="comm_reset"):
-                st.session_state["comm_subject_edit"] = subject
-                st.session_state["comm_body_edit"] = body
-                st.rerun()
-
-        if MESSAGES_FILE.exists():
-            saved = pd.read_csv(MESSAGES_FILE)
-            if not saved.empty and "PaperID" in saved.columns:
-                saved = saved[pd.to_numeric(saved["PaperID"], errors="coerce") == pid]
-                if not saved.empty:
-                    st.markdown("#### Saved mock drafts")
-                    st.dataframe(
-                        saved[[
-                            c for c in [
-                                "CreatedAt", "ToReviewerID", "CCEditorID", "Tone",
-                                "Scenario", "Subject"
-                            ] if c in saved.columns
-                        ]],
-                        use_container_width=True,
-                        hide_index=True,
-                    )
 
 
 # ================================================================
