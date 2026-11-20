@@ -247,6 +247,52 @@ def prepare_review_turnaround_points(
     return p.sort_values(["ReviewCountAsOf", "ElapsedDays", "PaperID"]).reset_index(drop=True)
 
 
+def _spread_scatter_points(points: pd.DataFrame) -> pd.DataFrame:
+    """Deterministic beeswarm: retain the real review count while spreading dots.
+
+    The displayed X coordinate contains at most +/-0.40 jitter. Exact integer
+    review counts always remain available in hover/click data.
+    """
+    out = points.copy()
+    out["_yplot"] = np.sqrt(pd.to_numeric(out["ElapsedDays"], errors="coerce").fillna(0).clip(lower=0))
+    out["_xplot"] = pd.to_numeric(out["ReviewCountAsOf"], errors="coerce").fillna(0).astype(float)
+    out["_jitter"] = 0.0
+
+    # Approximate visible pixel scales for collision avoidance. With five
+    # review-count buckets the horizontal distance of 0.08 is ~14-18 px.
+    span = max(float(out["_yplot"].max()), 1.0)
+    pix_per_y = 475.0 / (span * 1.05)
+    max_reviews = max(int(out["ReviewCountAsOf"].max()), 1)
+    pix_per_x = max(110.0, 850.0 / (max_reviews + 1))
+    lanes = [0.0]
+    for step in range(1, 6):
+        lanes.extend([0.08 * step, -0.08 * step])
+
+    for count, group in out.groupby("ReviewCountAsOf", sort=True):
+        placed = []  # (jitter, sqrt_elapsed)
+        ordered = group.sort_values(["_yplot", "PaperID"], kind="stable")
+        for idx, row in ordered.iterrows():
+            y = float(row["_yplot"])
+            candidates = []
+            for lane in lanes:
+                # Two 11 px circles need roughly 12 px separation.
+                min_distance_sq = min(
+                    ((lane - px) * pix_per_x) ** 2 + ((y - py) * pix_per_y) ** 2
+                    for px, py in placed
+                ) if placed else float("inf")
+                candidates.append((lane, min_distance_sq))
+
+            # Use the narrowest lane that avoids overlap; for severe stacks,
+            # choose the lane with the largest clearance.
+            chosen = next((lane for lane, d2 in candidates if d2 >= 13.0 ** 2), None)
+            if chosen is None:
+                chosen = max(candidates, key=lambda item: item[1])[0]
+            out.at[idx, "_jitter"] = chosen
+            placed.append((chosen, y))
+    out["_xplot"] += out["_jitter"]
+    return out
+
+
 def render_review_turnaround_scatter(
     papers: pd.DataFrame,
     assignments: pd.DataFrame,
@@ -254,82 +300,138 @@ def render_review_turnaround_scatter(
     snapshot,
     recommendations: Optional[pd.DataFrame] = None,
 ):
-    """Clickable scatter. Bottom-right = fewest submitted reviews + longest time.
+    """Clickable beeswarm scatter with a condensed but truthfully labelled time axis.
 
-    On supported Streamlit versions, clicking a dot reveals the paper details
-    below and provides an action to open the Paper POV. Older versions show a
-    selectbox fallback; upgrade Streamlit to enable point-click selection.
+    Bottom-right represents manuscripts with few submitted reviews and a long
+    turnaround/age. Axis labels reflect integer reviews and true days even
+    though dot positions use jitter and sqrt spacing to prevent crowding.
     """
-    import streamlit as st  # import here so builder can run without Streamlit
+    import plotly.graph_objects as go
+    import streamlit as st
 
     points = prepare_review_turnaround_points(
-        papers, assignments, reviews, snapshot, recommendations
+        papers, assignments, reviews, snapshot, recommendations,
     )
     st.subheader("Submitted reviews vs. time taken")
     st.caption(
-        "Each dot is one manuscript. Active papers show time elapsed to the selected "
-        "simulation date; resolved papers show time to the final decision letter. "
-        "Both axes are reversed so **few reviews + long time = bottom-right**. "
-        "Click any dot to inspect the paper."
+        "Each dot is one manuscript. The chart spreads papers with equal review "
+        "counts so you can see them individually. **Few reviews + long time = "
+        "bottom-right.** Click a dot to inspect its paper. "
+        "Time-axis spacing is compressed, but tick labels and tooltips show real days."
     )
     if points.empty:
         st.info("No manuscripts were submitted by this simulation date.")
         return
-    import plotly.graph_objects as go
 
+    view = st.radio(
+        "Manuscripts to show",
+        ["All", "Active only", "Resolved only"],
+        horizontal=True,
+        key="review_turnaround_scope",
+    )
+    if view == "Active only":
+        points = points[points["ResolutionState"] == "Active"].copy()
+    elif view == "Resolved only":
+        points = points[points["ResolutionState"] == "Resolved"].copy()
+    if points.empty:
+        st.info("No manuscripts match the selected filter.")
+        return
+
+    points = _spread_scatter_points(points)
+    stage_aliases = {
+        "Waiting: reviewer assignment": "Assigning reviewers",
+        "In review: waiting for first review": "Waiting for first review",
+        "In review: partial reviews received": "Partial reviews",
+        "Waiting: AE recommendation": "Awaiting AE",
+        "Waiting: EIC decision": "Awaiting EIC",
+        "Waiting: decision letter": "Decision letter pending",
+        "Resolved: decision sent": "Resolved",
+    }
     stage_names = points["StageAsOf"].dropna().unique().tolist()
     palette = px.colors.qualitative.Safe + px.colors.qualitative.Plotly
     colors = {stage: palette[i % len(palette)] for i, stage in enumerate(stage_names)}
     fig = go.Figure()
-    # One trace per stage. Explicit customdata includes PaperID so the click
-    # can be tied to a persistent manuscript regardless of sort order.
+
     for stage in stage_names:
-        sub = points[points["StageAsOf"] == stage]
+        sub = points[points["StageAsOf"] == stage].copy()
         fig.add_trace(go.Scatter(
-            x=sub["ReviewCountAsOf"],
-            y=sub["ElapsedDays"],
+            x=sub["_xplot"],
+            y=sub["_yplot"],
             mode="markers",
-            name=stage,
-            customdata=sub[["PaperID", "PaperTitle", "ResolutionState", "TimeType"]].to_numpy(dtype=object),
-            marker=dict(color=colors[stage], size=13, opacity=0.82,
-                        line=dict(width=1, color="rgba(35,35,35,.5)")),
-            selected=dict(marker=dict(opacity=1, size=18)),
-            unselected=dict(marker=dict(opacity=0.4)),
+            name=f"{stage_aliases.get(stage, stage)} ({len(sub)})",
+            customdata=sub[[
+                "PaperID", "PaperTitle", "ResolutionState", "TimeType",
+                "ReviewCountAsOf", "ElapsedDays", "StageAsOf",
+            ]].to_numpy(dtype=object),
+            marker=dict(
+                color=colors[stage], size=11, opacity=0.83,
+                line=dict(color="rgba(255,255,255,0.7)", width=0.7),
+            ),
+            selected=dict(marker=dict(size=16, opacity=1.0)),
+            unselected=dict(marker=dict(opacity=0.24)),
             hovertemplate=(
                 "<b>%{customdata[1]}</b><br>"
-                "Paper ID: %{customdata[0]}<br>"
-                "Submitted reviews: %{x}<br>"
-                "Time: %{y:.1f} days<br>"
-                "Status: %{customdata[2]}<br>"
+                "Paper: %{customdata[0]}<br>"
+                "Reviews submitted: %{customdata[4]}<br>"
+                "Elapsed time: %{customdata[5]:.0f} days<br>"
+                "Stage: %{customdata[6]}<br>"
                 "%{customdata[3]}<extra></extra>"
             ),
         ))
-    fig.update_layout(
-        height=570, hovermode="closest", dragmode="select",
-        legend_title_text="Current stage", margin=dict(l=45, r=20, t=20, b=50),
-    )
+
+    max_reviews = max(1, int(points["ReviewCountAsOf"].max()))
+    max_days = max(1.0, float(points["ElapsedDays"].max()))
+    # The sqrt transform expands the crowded 30–200 day region while
+    # compressing long-tail outliers. Real day ticks remain explicit.
+    candidate_days = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360,
+                      480, 600, 720, 900, 1200, 1500, 1800, 2400]
+    ticks = []
+    for day in candidate_days:
+        if day > max_days * 1.06:
+            continue
+        transformed = np.sqrt(float(day))
+        if not ticks or transformed - np.sqrt(float(ticks[-1])) >= 1.35:
+            ticks.append(day)
+
     fig.update_xaxes(
-        title="Reviews submitted (fewer on the right)",
-        autorange="reversed", dtick=1, zeroline=False,
-        rangemode="tozero",
+        title="Number of reviews submitted  (fewer → right)",
+        tickmode="array", tickvals=list(range(max_reviews + 1)),
+        ticktext=[str(x) for x in range(max_reviews + 1)],
+        range=[max_reviews + 0.52, -0.52],
+        zeroline=False, showgrid=True,
+        gridcolor="rgba(140,140,140,0.18)",
     )
     fig.update_yaxes(
-        title="Time elapsed / turnaround (days; longer at the bottom)",
-        autorange="reversed", zeroline=False, rangemode="tozero",
+        title="Time elapsed / turnaround  (days, longer ↓)",
+        tickmode="array",
+        tickvals=[np.sqrt(float(x)) for x in ticks],
+        ticktext=[str(x) for x in ticks],
+        range=[np.sqrt(max_days * 1.12), -0.9],
+        zeroline=False, showgrid=True,
+        gridcolor="rgba(140,140,140,0.18)",
     )
+    fig.update_layout(
+        height=650,
+        hovermode="closest",
+        dragmode="select",
+        margin=dict(l=85, r=25, t=115, b=55),
+        legend=dict(orientation="h", x=0, y=1.05, yanchor="bottom",
+                    title=None, font=dict(size=11)),
+    )
+
     picked_id = None
     try:
         state = st.plotly_chart(
-            fig, use_container_width=True,
+            fig,
+            use_container_width=True,
             key="review_turnaround_clickable_scatter",
-            on_select="rerun", selection_mode="points",
+            on_select="rerun",
+            selection_mode="points",
         )
         selection = getattr(state, "selection", None)
         selected_points = getattr(selection, "points", None) if selection is not None else None
         if selected_points:
             item = selected_points[-1]
-            # Streamlit's supported selection object uses `customdata`
-            # when provided. Map via the displayed trace if absent.
             custom = item.get("customdata") if isinstance(item, dict) else getattr(item, "customdata", None)
             if isinstance(custom, (list, tuple, np.ndarray)) and len(custom) > 0:
                 picked_id = str(custom[0])
@@ -338,21 +440,20 @@ def render_review_turnaround_scatter(
                 idx = int(item.get("point_index", item.get("point_number", 0)))
                 picked_id = str(fig.data[curve].customdata[idx][0])
     except TypeError:
-        # Streamlit <1.35 lacks Plotly event selection.
         st.plotly_chart(fig, use_container_width=True, key="review_turnaround_scatter_legacy")
-        st.caption("To click individual dots, update Streamlit: pip install -U streamlit")
-        options = {f"{r.PaperID} — {r.PaperTitle}": str(r.PaperID) for r in points.itertuples()}
-        picked_id = st.selectbox(
-            "Select paper to inspect (legacy Streamlit fallback)",
+        st.caption("Update Streamlit for click selection: pip install -U streamlit")
+        options = {f"{r.PaperID} - {r.PaperTitle}": str(r.PaperID) for r in points.itertuples()}
+        fallback = st.selectbox(
+            "Choose manuscript (legacy Streamlit)",
             [None] + list(options),
-            format_func=lambda x: x or "Choose a paper",
+            format_func=lambda x: x or "Select a paper",
             key="review_turnaround_legacy_select",
         )
-        if picked_id:
-            picked_id = options[picked_id]
+        if fallback:
+            picked_id = options[fallback]
 
     if not picked_id:
-        st.caption("Select a point to display its manuscript and reviewer details.")
+        st.caption("Click a marker to inspect the manuscript and open Paper POV.")
         return
     row = points[points["PaperID"] == picked_id]
     if row.empty:
@@ -370,6 +471,7 @@ def render_review_turnaround_scatter(
         f"**Time basis:** {paper['TimeType']}  \n"
         f"**Recommended action:** {paper['RuleRecommendedAction']}"
     )
+
     a = assignments.copy()
     if "PaperID" in a.columns:
         a["PaperID"] = a["PaperID"].astype(str).str.replace(r"\.0$", "", regex=True)
@@ -378,31 +480,32 @@ def render_review_turnaround_scatter(
         snap = pd.Timestamp(snapshot)
         if "AssignmentStatusAsOf" not in a.columns:
             a["AssignmentStatusAsOf"] = a.apply(_asof_status, axis=1, snap=snap)
-        display_cols = [c for c in ["ReviewerID", "AssignmentStatusAsOf", "DateReviewDue", "DateReviewSubmitted", "InviteOutcome"] if c in a.columns]
-        if display_cols:
+        show_cols = [c for c in ["ReviewerID", "AssignmentStatusAsOf", "DateReviewDue", "DateReviewSubmitted", "InviteOutcome"] if c in a.columns]
+        if show_cols:
             st.markdown("**Reviewer assignments**")
-            st.dataframe(a[display_cols], hide_index=True, use_container_width=True)
+            st.dataframe(a[show_cols], hide_index=True, use_container_width=True)
 
     r = reviews.copy()
     if "PaperID" in r.columns and not r.empty:
         r["PaperID"] = r["PaperID"].astype(str).str.replace(r"\.0$", "", regex=True)
         r = r[r["PaperID"] == picked_id]
         if "DateReviewSubmitted" in r.columns:
-            sd = pd.to_datetime(r["DateReviewSubmitted"], errors="coerce")
-            r = r[sd.notna() & (sd <= pd.Timestamp(snapshot))]
+            rd = pd.to_datetime(r["DateReviewSubmitted"], errors="coerce")
+            r = r[rd.notna() & (rd <= pd.Timestamp(snapshot))]
         if not r.empty:
             st.markdown("**Submitted review assessments**")
             cols = [c for c in ["ReviewerID", "Score", "Decision", "Summary"] if c in r.columns]
             st.dataframe(r[cols], hide_index=True, use_container_width=True)
 
     def _open_paper():
-        # Callback fires before next script rerun, permitting widget state
-        # changes for the existing navigation and Paper POV selectbox.
         st.session_state["unified_nav"] = "Paper POV"
         st.session_state["paper_pov_select"] = f"{paper['PaperID']} — {paper['PaperTitle']}"
 
-    st.button("Open this manuscript in Paper POV", on_click=_open_paper,
-              key=f"review_turnaround_open_{picked_id}")
+    st.button(
+        "Open this manuscript in Paper POV",
+        on_click=_open_paper,
+        key=f"review_turnaround_open_{picked_id}",
+    )
 
 
 def prepare_reviewer_efficiency_points(
