@@ -942,7 +942,7 @@ def render_paper_first_email_assistant(
     for _, p in papers.iterrows():
         pid = _paper_id(p[pid_col])
         title = _clean(p[title_col], "Untitled manuscript") if title_col else "Untitled manuscript"
-        label = f"{pid}  ” {title}"
+        label = f"{pid} - {title}"
         # Keep labels unique if duplicate titles/IDs appear.
         if label in paper_lookup:
             label = f"{label} ({len(paper_options) + 1})"
@@ -1068,8 +1068,12 @@ def render_paper_first_email_assistant(
             return
         candidate_options = {}
         for _, r in candidates.iterrows():
-            label = f"{r['ReviewerID']}  ” {r['Name']} Â· {r['Persona']} Â· active workload {r['Active workload']}"
-            candidate_options[label] = r.to_dict()
+            label = (
+                f"{r['ReviewerID']} | "
+                f"{r['Persona']} | "
+                f"Active workload: {r['Active workload']}"
+            )
+        candidate_options[label] = r.to_dict()
         # Candidates are ordered by lowest active workload; the first is the default suggestion.
         first_candidate = next(iter(candidate_options))
         st.caption(f"Suggested first: {first_candidate} (lowest recorded active workload among unassigned candidates).")
