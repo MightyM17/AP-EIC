@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from paper_first_email_assistant import render_paper_first_email_assistant
+from journal_scatter_time3x import review_scoring_history_figure
 import re
 
 import numpy as np
@@ -42,6 +43,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from html import escape
 
 try:
     from sklearn.compose import ColumnTransformer
@@ -2426,8 +2428,27 @@ if selected_tab == "Paper POV":
 
     st.markdown(f"### {p['PaperTitle']}")
 
-    m1, m2, m3, m4, m5, m6 = st.columns(6)
-    m1.metric("Stage", p["StageAsOf"])
+    m1, m2, m3, m4, m5, m6 = st.columns(
+        [2.5, 1.2, 1, 1, 1, 1]
+    )
+    with m1:
+        st.markdown(
+            f"""
+            <div style="font-size: 14px; margin-bottom: 8px;">
+                Stage
+            </div>
+            <div style="
+                font-size: 24px;
+                font-weight: 500;
+                line-height: 1.4;
+                white-space: normal;
+                overflow-wrap: break-word;
+            ">
+                {p['StageAsOf']}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     m2.metric("Days since submission", int(p["DaysSinceSubmission"]) if pd.notna(p["DaysSinceSubmission"]) else 0)
     m3.metric("Reviews", len(rv))
     m4.metric("Mean score", f"{float(p.get('MeanReviewScore', 0)):.2f}")
@@ -2512,8 +2533,31 @@ if selected_tab == "Reviewer POV":
         & (pd.to_datetime(reviews["DateReviewSubmitted"], errors="coerce") <= snapshot)
     ].copy()
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Persona", profile.get("ReviewerPersona", ""))
+    rp = reviewers[
+        reviewers["ReviewerID"].astype(str) == str(rid)
+    ].iloc[0]
+    c1, c2, c3, c4, c5 = st.columns(
+        [2.5, 1.2, 1, 1.2, 1.2]
+    )
+    with c1:
+        st.markdown(
+            f"""
+            <div style="font-size:14px; margin-bottom:8px;">
+                Persona
+            </div>
+
+            <div style="
+                font-size:24px;
+                font-weight:500;
+                line-height:1.4;
+                white-space:normal;
+                overflow-wrap:break-word;
+            ">
+                {escape(str(rp.get('ReviewerPersona', '')))}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     c2.metric("Band", profile.get("ReviewerBand", ""))
     c3.metric("Assignments", len(ra))
     c4.metric("Submitted reviews", len(rr))
@@ -2542,16 +2586,14 @@ if selected_tab == "Reviewer POV":
 
     if not rr.empty:
         st.markdown("#### Review scoring history")
-        fig = px.scatter(
-            rr.sort_values("PaperID"),
-            x="PaperID",
-            y="Score",
-            color="Decision",
-            hover_name="PaperTitle",
-            category_orders={"Decision": DECISION_ORDER},
+
+        fig = review_scoring_history_figure(rr)
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            key="reviewer_scoring_history",
         )
-        fig.update_yaxes(range=[0, 10])
-        st.plotly_chart(fig, use_container_width=True)
 
 
 # ================================================================

@@ -32,6 +32,52 @@ import pandas as pd
 import plotly.express as px
 
 
+# Shared ordered palette, matching the Journal Overview scatterplot.
+REVIEW_RAINBOW = [
+    [0.00, "#EF4444"],  # red
+    [0.25, "#F59E0B"],  # orange
+    [0.50, "#EAB308"],  # yellow
+    [0.75, "#22C55E"],  # green
+    [1.00, "#3B82F6"],  # blue
+]
+
+REVIEW_DECISION_COLORS = {
+    "Reject": "#EF4444",
+    "Major Revision": "#F59E0B",
+    "Minor Revision": "#22C55E",
+    "Accept": "#3B82F6",
+    "Unknown": "#9CA3AF",
+}
+
+
+def review_scoring_history_figure(reviews: pd.DataFrame):
+    """Reviewer scoring history with consistent, ordered decision colors."""
+    data = reviews.copy()
+    data["Score"] = pd.to_numeric(data["Score"], errors="coerce")
+    data["Decision"] = data["Decision"].fillna("Unknown").astype(str).str.strip()
+    canonical = {key.casefold(): key for key in REVIEW_DECISION_COLORS}
+    data["Decision"] = data["Decision"].map(lambda v: canonical.get(v.casefold(), "Unknown"))
+    data = data.dropna(subset=["Score"]).copy()
+    numeric_id = pd.to_numeric(data["PaperID"], errors="coerce")
+    if numeric_id.notna().all():
+        data["PaperID"] = numeric_id
+    data = data.sort_values("PaperID")
+    fig = px.scatter(
+        data, x="PaperID", y="Score", color="Decision",
+        hover_name="PaperTitle" if "PaperTitle" in data.columns else None,
+        category_orders={"Decision": list(REVIEW_DECISION_COLORS)},
+        color_discrete_map=REVIEW_DECISION_COLORS,
+        labels={"PaperID": "Paper ID", "Score": "Review score", "Decision": "Recommendation"},
+    )
+    fig.update_traces(marker=dict(size=12, opacity=0.88,
+                      line=dict(width=0.7, color="rgba(255,255,255,0.65)")))
+    fig.update_xaxes(autorange=True, showgrid=True, gridcolor="rgba(140,140,140,0.18)")
+    fig.update_yaxes(autorange=False, range=[0, 10], dtick=1,
+                     showgrid=True, gridcolor="rgba(140,140,140,0.18)")
+    fig.update_layout(height=450, hovermode="closest", legend=dict(orientation="h", y=1.05, x=0))
+    return fig
+
+
 # Scale only actual journal event datetimes. The reference date itself is not
 # an event and must remain unchanged; neither content nor status labels change.
 _EXCLUDE_DATE_COLS = {
@@ -262,7 +308,7 @@ def _spread_scatter_points(points: pd.DataFrame) -> pd.DataFrame:
     # review-count buckets the horizontal distance of 0.08 is ~14-18 px.
     span = max(float(out["_yplot"].max()), 1.0)
     pix_per_y = 475.0 / (span * 1.05)
-    max_reviews = max(int(out["ReviewCountAsOf"].max()), 1)
+    max_reviews = max(int(out["ReviewCountAsOf"].max()), 4)
     pix_per_x = max(110.0, 850.0 / (max_reviews + 1))
     lanes = [0.0]
     for step in range(1, 6):
@@ -302,7 +348,7 @@ def render_review_turnaround_scatter(
 ):
     """Clickable beeswarm scatter with a condensed but truthfully labelled time axis.
 
-    Bottom-right represents manuscripts with few submitted reviews and a long
+    Top-left represents manuscripts with few submitted reviews and a long
     turnaround/age. Axis labels reflect integer reviews and true days even
     though dot positions use jitter and sqrt spacing to prevent crowding.
     """
@@ -315,9 +361,10 @@ def render_review_turnaround_scatter(
     st.subheader("Submitted reviews vs. time taken")
     st.caption(
         "Each dot is one manuscript. The chart spreads papers with equal review "
-        "counts so you can see them individually. **Few reviews + long time = "
-        "bottom-right.** Click a dot to inspect its paper. "
-        "Time-axis spacing is compressed, but tick labels and tooltips show real days."
+        "counts so you can see them individually. Colors follow review counts "
+        "from red (0) to blue (4). Both axes increase naturally. "
+        "**Few reviews + long time = top-left.** Click a dot to inspect its paper. "
+        "The time axis uses square-root spacing; tick labels and tooltips show actual days."
     )
     if points.empty:
         st.info("No manuscripts were submitted by this simulation date.")
@@ -338,33 +385,37 @@ def render_review_turnaround_scatter(
         return
 
     points = _spread_scatter_points(points)
-    stage_aliases = {
-        "Waiting: reviewer assignment": "Assigning reviewers",
-        "In review: waiting for first review": "Waiting for first review",
-        "In review: partial reviews received": "Partial reviews",
-        "Waiting: AE recommendation": "Awaiting AE",
-        "Waiting: EIC decision": "Awaiting EIC",
-        "Waiting: decision letter": "Decision letter pending",
-        "Resolved: decision sent": "Resolved",
+    # Fixed ordered rainbow: the same review count always has the same color,
+    # including when switching between Active, Resolved and All filters.
+    review_colors = {
+        0: "#EF4444",  # Red
+        1: "#F59E0B",  # Orange
+        2: "#EAB308",  # Yellow
+        3: "#22C55E",  # Green
+        4: "#3B82F6",  # Blue
     }
-    stage_names = points["StageAsOf"].dropna().unique().tolist()
-    palette = px.colors.qualitative.Safe + px.colors.qualitative.Plotly
-    colors = {stage: palette[i % len(palette)] for i, stage in enumerate(stage_names)}
+    # Keep the full 0-4 scale even when some counts are absent. If the
+    # journal later contains more reviews, extend the axis rather than clip.
+    max_reviews = max(4, int(points["ReviewCountAsOf"].max()))
     fig = go.Figure()
 
-    for stage in stage_names:
-        sub = points[points["StageAsOf"] == stage].copy()
+    for count in range(max_reviews + 1):
+        sub = points[points["ReviewCountAsOf"] == count].copy()
+        color = review_colors.get(count, "#8B5CF6")  # Violet for 5+ reviews
+        label = f"{count} review" if count == 1 else f"{count} reviews"
+        # Empty groups still appear in the legend, with no plotted markers.
+        # Keeping them makes the color scale clear even if a count is absent.
         fig.add_trace(go.Scatter(
-            x=sub["_xplot"],
-            y=sub["_yplot"],
+            x=sub["_xplot"] if not sub.empty else [None],
+            y=sub["_yplot"] if not sub.empty else [None],
             mode="markers",
-            name=f"{stage_aliases.get(stage, stage)} ({len(sub)})",
+            name=label,
             customdata=sub[[
                 "PaperID", "PaperTitle", "ResolutionState", "TimeType",
                 "ReviewCountAsOf", "ElapsedDays", "StageAsOf",
-            ]].to_numpy(dtype=object),
+            ]].to_numpy(dtype=object) if not sub.empty else None,
             marker=dict(
-                color=colors[stage], size=11, opacity=0.83,
+                color=color, size=11, opacity=0.83,
                 line=dict(color="rgba(255,255,255,0.7)", width=0.7),
             ),
             selected=dict(marker=dict(size=16, opacity=1.0)),
@@ -373,13 +424,12 @@ def render_review_turnaround_scatter(
                 "<b>%{customdata[1]}</b><br>"
                 "Paper: %{customdata[0]}<br>"
                 "Reviews submitted: %{customdata[4]}<br>"
-                "Elapsed time: %{customdata[5]:.0f} days<br>"
+                "Elapsed time: %{customdata[5]:.1f} days<br>"
                 "Stage: %{customdata[6]}<br>"
                 "%{customdata[3]}<extra></extra>"
             ),
         ))
 
-    max_reviews = max(1, int(points["ReviewCountAsOf"].max()))
     max_days = max(1.0, float(points["ElapsedDays"].max()))
     # The sqrt transform expands the crowded 30–200 day region while
     # compressing long-tail outliers. Real day ticks remain explicit.
@@ -394,19 +444,21 @@ def render_review_turnaround_scatter(
             ticks.append(day)
 
     fig.update_xaxes(
-        title="Number of reviews submitted  (fewer → right)",
+        title="Number of reviews submitted",
         tickmode="array", tickvals=list(range(max_reviews + 1)),
         ticktext=[str(x) for x in range(max_reviews + 1)],
-        range=[max_reviews + 0.52, -0.52],
+        autorange=False,
+        range=[-0.52, max_reviews + 0.52],
         zeroline=False, showgrid=True,
         gridcolor="rgba(140,140,140,0.18)",
     )
     fig.update_yaxes(
-        title="Time elapsed / turnaround  (days, longer ↓)",
+        title="Time elapsed / turnaround (days, square-root spacing)",
         tickmode="array",
         tickvals=[np.sqrt(float(x)) for x in ticks],
         ticktext=[str(x) for x in ticks],
-        range=[np.sqrt(max_days * 1.12), -0.9],
+        autorange=False,
+        range=[-0.9, np.sqrt(max_days * 1.12)],
         zeroline=False, showgrid=True,
         gridcolor="rgba(140,140,140,0.18)",
     )
@@ -414,9 +466,11 @@ def render_review_turnaround_scatter(
         height=650,
         hovermode="closest",
         dragmode="select",
+        clickmode="event+select",
         margin=dict(l=85, r=25, t=115, b=55),
         legend=dict(orientation="h", x=0, y=1.05, yanchor="bottom",
-                    title=None, font=dict(size=11)),
+                    title=dict(text="Submitted reviews"), traceorder="normal",
+                    font=dict(size=11)),
     )
 
     picked_id = None
@@ -590,46 +644,63 @@ def render_reviewer_efficiency_scatter(
     assignments: pd.DataFrame,
     snapshot,
 ):
-    """Interactive reviewer-performance scatter: bottom-right = low volume + slow."""
+    """Interactive reviewer scatter: top-left = low volume + slow."""
     import streamlit as st
     import plotly.graph_objects as go
     points = prepare_reviewer_efficiency_points(reviewers, assignments, snapshot)
     st.subheader("Reviewer workload vs. review completion time")
     st.caption(
-        "Each dot is one reviewer. X = number of reviews completed, "
-        "Y = average days from accepting a review to submitting it. "
-        "**Few completed reviews and long average time appear in the bottom-right**. "
-        "Click a dot to inspect that reviewer."
+        "Each dot is one reviewer. X = completed reviews; Y = average days "
+        "from acceptance to submission. Colors progress from red through "
+        "orange, yellow and green to blue as review volume increases. "
+        "**Few completed reviews and long average time appear in the top-left.** "
+        "Dotted lines mark the medians. Click a dot to inspect that reviewer."
     )
     if points.empty:
         st.info("No reviewers have dated, completed assignments at this simulation snapshot.")
         return
-    fig = go.Figure()
-    for name, color in [("Few reviews / slow", "#D97757"), ("Other reviewer", "#4885A6")]:
-        sub = points[points["EfficiencyGroup"] == name]
-        if sub.empty:
-            continue
-        custom = sub[["ReviewerID", "ReviewerName", "ReviewerPersona", "OutstandingReviews", "LatePercent"]].to_numpy(dtype=object)
-        fig.add_trace(go.Scatter(
-            x=sub["ReviewsCompleted"], y=sub["AverageReviewDays"],
-            mode="markers", name=name, customdata=custom,
-            marker=dict(color=color, size=14, opacity=0.83,
-                        line=dict(width=1, color="rgba(40,40,40,.6)")),
-            hovertemplate=(
-                "<b>%{customdata[1]}</b> (%{customdata[0]})<br>"
-                "Persona: %{customdata[2]}<br>"
-                "Completed reviews: %{x}<br>"
-                "Mean completion: %{y:.1f} days<br>"
-                "Pending reviews: %{customdata[3]}<br>"
-                "Late review rate: %{customdata[4]:.1f}%<extra></extra>"
-            ),
-        ))
+    max_count = max(1, int(points["ReviewsCompleted"].max()))
+    max_days = max(1.0, float(points["AverageReviewDays"].max()))
+    custom = points[["ReviewerID", "ReviewerName", "ReviewerPersona", "OutstandingReviews", "LatePercent"]].to_numpy(dtype=object)
+    fig = go.Figure(go.Scatter(
+        x=points["ReviewsCompleted"], y=points["AverageReviewDays"],
+        mode="markers", customdata=custom,
+        marker=dict(
+            color=points["ReviewsCompleted"],
+            colorscale=REVIEW_RAINBOW,
+            cmin=0, cmax=max_count, showscale=True,
+            colorbar=dict(title="Completed<br>reviews", tickformat="d", dtick=max(1, int(np.ceil(max_count / 5)))),
+            size=13, opacity=0.88,
+            line=dict(width=0.7, color="rgba(255,255,255,0.65)"),
+        ),
+        selected=dict(marker=dict(size=17, opacity=1)),
+        unselected=dict(marker=dict(opacity=0.3)),
+        hovertemplate=(
+            "<b>%{customdata[1]}</b> (%{customdata[0]})<br>"
+            "Persona: %{customdata[2]}<br>"
+            "Completed reviews: %{x}<br>"
+            "Mean completion: %{y:.1f} days<br>"
+            "Pending reviews: %{customdata[3]}<br>"
+            "Late review rate: %{customdata[4]:.1f}%<extra></extra>"
+        ),
+    ))
     fig.update_layout(
         height=540, hovermode="closest", dragmode="select",
-        legend_title_text="Reviewer group", margin=dict(l=50, r=20, t=20, b=55),
+        clickmode="event+select", showlegend=False,
+        margin=dict(l=60, r=30, t=25, b=60),
     )
-    fig.update_xaxes(title="Completed reviews (fewer on right)", autorange="reversed", dtick=1)
-    fig.update_yaxes(title="Mean review duration (days; slower at bottom)", autorange="reversed")
+    fig.update_xaxes(
+        title="Number of completed reviews", autorange=False,
+        range=[-0.5, max_count + 0.5], tick0=0, dtick=max(1, int(np.ceil(max_count / 20))),
+        showgrid=True, gridcolor="rgba(140,140,140,0.18)", zeroline=False,
+    )
+    fig.update_yaxes(
+        title="Mean review duration (days)", autorange=False,
+        range=[0, max_days * 1.12], showgrid=True,
+        gridcolor="rgba(140,140,140,0.18)", zeroline=False,
+    )
+    fig.update_layout(coloraxis_showscale=False)
+    fig.update_traces(marker_showscale=False)
     fig.add_vline(x=points["VolumeMedian"].iloc[0], line_dash="dot", line_width=1,
                   line_color="rgba(120,120,120,.5)")
     fig.add_hline(y=points["DurationMedian"].iloc[0], line_dash="dot", line_width=1,
