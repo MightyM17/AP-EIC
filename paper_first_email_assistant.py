@@ -58,7 +58,7 @@ reviewers' and editors' voluntary contributions and competing obligations.
 Clearly explain what action is needed and why timely action matters.
 Personalize using relevant facts, but avoid unnecessary detail. Never invent
 deadlines, promises, reviewer opinions, prior reminders, or history. Omit
-unavailable information. Keep emails concise, normally 100â€“180 words.
+unavailable information. Keep emails concise, normally 100 “180 words.
 Produce a subject line and email body suitable for review and approval by the
 EIC. Return ONLY valid JSON: {\"subject\": \"...\", \"body\": \"...\"}.
 This is a draft only. Never claim that an email has been sent."""
@@ -169,9 +169,9 @@ def _clean(value: Any, default: str = "Not recorded") -> str:
         return default
     # Repair common UTF-8 mojibake from CSV exports.
     replacements = {
-        "Ã¢â‚¬Å“": "â€œ", "Ã¢â‚¬Â": "â€", "Ã¢â‚¬\x9d": "â€", "Ã¢â‚¬\x9c": "â€œ",
-        "Ã¢â‚¬â„¢": "â€™", "Ã¢â‚¬Ëœ": "â€˜", "Ã¢â‚¬â€œ": "â€“", "Ã¢â‚¬â€": "â€”",
-        "Ã¢â‚¬Â¦": "â€¦", "Ã‚Â ": " ", "Ã‚": "",
+        "Ã¢â‚¬Å“": " œ", "Ã¢â‚¬Â": " ", "Ã¢â‚¬\x9d": " ", "Ã¢â‚¬\x9c": " œ",
+        "Ã¢â‚¬â„¢": " ™", "Ã¢â‚¬Ëœ": " ˜", "Ã¢â‚¬ œ": " “", "Ã¢â‚¬ ": " ”",
+        "Ã¢â‚¬Â¦": " ¦", "Ã‚Â ": " ", "Ã‚": "",
     }
     for bad, good in replacements.items():
         text = text.replace(bad, good)
@@ -246,7 +246,7 @@ def _days_between(start, end):
 
 def _safe_int(value, default=0):
     try:
-        if value is None or pd.isna(value) or str(value).strip() in {"", "â€”", "-"}:
+        if value is None or pd.isna(value) or str(value).strip() in {"", " ”", "-"}:
             return default
         return int(float(value))
     except (TypeError, ValueError, OverflowError):
@@ -365,10 +365,10 @@ def _assignment_status(row, snapshot, review_row=None):
 
     if accepted_asof:
         if pd.isna(due_dt):
-            return "Accepted â€” due date missing", pd.NaT
+            return "Accepted  ” due date missing", pd.NaT
         if due_dt < snapshot.normalize():
             return "Overdue", due_dt
-        return "Accepted â€” not due", due_dt
+        return "Accepted  ” not due", due_dt
 
     # A future invitation/acceptance should not be counted as an active invitation yet.
     if pd.notna(invited_dt) and invited_dt > snapshot:
@@ -434,10 +434,10 @@ def _build_assignment_view(paper_assignments, review_rows, reviewers, snapshot):
             "Accepted": _safe_date(accepted),
             "Due": _safe_date(due),
             "Submitted": _safe_date(submitted),
-            "Days overdue": overdue_days if overdue_days is not None else "â€”",
-            "Recommendation": decision or "â€”",
-            "Score": score if score is not None else "â€”",
-            "Persona": persona or "â€”",
+            "Days overdue": overdue_days if overdue_days is not None else " ”",
+            "Recommendation": decision or " ”",
+            "Score": score if score is not None else " ”",
+            "Persona": persona or " ”",
             "Email": email,
         })
     result = pd.DataFrame(records)
@@ -445,8 +445,8 @@ def _build_assignment_view(paper_assignments, review_rows, reviewers, snapshot):
         status_order = {
             "Overdue": 0,
             "Submitted": 1,
-            "Accepted â€” not due": 2,
-            "Accepted â€” due date missing": 3,
+            "Accepted  ” not due": 2,
+            "Accepted  ” due date missing": 3,
             "Invitation Pending": 4,
             "No Response": 5,
             "Declined": 6,
@@ -476,7 +476,7 @@ def _paper_context(paper, assignment_view, review_rows, snapshot):
     summary = _review_summary(review_rows)
     target = _target_review_count(paper)
     submitted = int(counts.get("Submitted", 0))
-    accepted_pending = int(counts.get("Overdue", 0) + counts.get("Accepted â€” not due", 0) + counts.get("Accepted â€” due date missing", 0))
+    accepted_pending = int(counts.get("Overdue", 0) + counts.get("Accepted  ” not due", 0) + counts.get("Accepted  ” due date missing", 0))
     invited_pending = int(counts.get("Invitation Pending", 0))
     declined = int(counts.get("Declined", 0))
     no_response = int(counts.get("No Response", 0))
@@ -579,93 +579,93 @@ def _compose_local(task, tone, ctx, optional_note=""):
         if tone == "Collegial":
             subject = f"A quick follow-up on your review of {pid}"
             reliability_line = " We have appreciated your generally dependable contributions in the past." if history_reliable else ""
-            body = (f"{greeting}\n\nI hope you are doing well. Thank you again for agreeing to review â€œ{title}â€. "
+            body = (f"{greeting}\n\nI hope you are doing well. Thank you again for agreeing to review  œ{title} . "
                     f"I wanted to check in because the review deadline was {due}, and our records show it is now {days} day(s) past due.{reliability_line} "
                     f"We appreciate that academic commitments can change, and we would be grateful for a brief update on when you might be able to submit the report. "
                     f"If your availability has changed, please let us know so that we can plan accordingly.{extra}\n\n{close}")
         elif tone == "Direct":
             subject = f"Action requested: overdue review for manuscript {pid}"
             reminder_line = f" This message follows {reminder_count} previous reminder(s)." if reminder_count else ""
-            body = (f"{greeting}\n\nThe review of â€œ{title}â€ (manuscript {pid}) was due on {due} and is currently {days} day(s) overdue.{reminder_line} "
+            body = (f"{greeting}\n\nThe review of  œ{title}  (manuscript {pid}) was due on {due} and is currently {days} day(s) overdue.{reminder_line} "
                     f"Please submit the report or reply with a realistic expected submission date. If you are unable to complete the assignment, please confirm so the editor can arrange an alternative reviewer.{extra}\n\n{close}")
         else:
             subject = f"Response requested: outstanding review for manuscript {pid}"
             history_sentence = f" Our records show {reminder_count} reminder(s) have already been sent." if reminder_count else ""
             repeated_delay = " The assignment history also indicates repeated delays." if history_late else ""
-            body = (f"{greeting}\n\nWe need to resolve the outstanding review of â€œ{title}â€ (manuscript {pid}). The deadline of {due} has passed by {days} day(s).{history_sentence}{repeated_delay} "
+            body = (f"{greeting}\n\nWe need to resolve the outstanding review of  œ{title}  (manuscript {pid}). The deadline of {due} has passed by {days} day(s).{history_sentence}{repeated_delay} "
                     f"Please confirm whether you can complete the review and provide a firm submission date. If we do not hear that you can proceed, the editorial team may need to reassign the review to avoid further delay for the authors.{extra}\n\n{close}")
 
     elif task == "Invitation follow-up":
         invited = ctx["selected_reviewer"].get("invited_date", "Not recorded")
         if tone == "Collegial":
-            subject = f"Following up on our review invitation â€” {pid}"
-            body = (f"{greeting}\n\nI hope all is well. We recently invited you to review â€œ{title}â€ (manuscript {pid}) on {invited}. "
+            subject = f"Following up on our review invitation  ” {pid}"
+            body = (f"{greeting}\n\nI hope all is well. We recently invited you to review  œ{title}  (manuscript {pid}) on {invited}. "
                     f"I wanted to check whether you might be available to assist us. We understand that schedules are demanding, so please feel free to let us know if this is not a convenient time. "
                     f"A brief reply either way would help us plan the review process.{extra}\n\n{close}")
         elif tone == "Direct":
             subject = f"Response requested: review invitation for manuscript {pid}"
-            body = (f"{greeting}\n\nWe are following up on the invitation sent on {invited} to review â€œ{title}â€ (manuscript {pid}). "
+            body = (f"{greeting}\n\nWe are following up on the invitation sent on {invited} to review  œ{title}  (manuscript {pid}). "
                     f"Please let us know whether you can accept the assignment. If you are unavailable, a decline response will allow us to invite another reviewer promptly.{extra}\n\n{close}")
         else:
-            subject = f"Please respond to review invitation â€” manuscript {pid}"
-            body = (f"{greeting}\n\nWe have not yet received a response to our invitation to review â€œ{title}â€ (manuscript {pid}), sent on {invited}. "
+            subject = f"Please respond to review invitation  ” manuscript {pid}"
+            body = (f"{greeting}\n\nWe have not yet received a response to our invitation to review  œ{title}  (manuscript {pid}), sent on {invited}. "
                     f"Please confirm your availability or decline the invitation so that the editorial office can proceed with reviewer recruitment. We may need to approach another reviewer if we cannot confirm your availability.{extra}\n\n{close}")
 
     elif task == "Progress check":
         due = ctx["selected_reviewer"].get("due_date", "Not recorded")
         if tone == "Collegial":
             subject = f"Checking in on your review of {pid}"
-            body = (f"{greeting}\n\nThank you again for taking on the review of â€œ{title}â€. I am just checking in to see whether everything is progressing comfortably and whether you anticipate any difficulty with the current deadline of {due}. "
+            body = (f"{greeting}\n\nThank you again for taking on the review of  œ{title} . I am just checking in to see whether everything is progressing comfortably and whether you anticipate any difficulty with the current deadline of {due}. "
                     f"Please let us know if we can help or if an extension would be useful.{extra}\n\n{close}")
         elif tone == "Direct":
-            subject = f"Review progress check â€” manuscript {pid}"
-            body = (f"{greeting}\n\nOur records show that you accepted the review of â€œ{title}â€ (manuscript {pid}), which is due on {due}. "
+            subject = f"Review progress check  ” manuscript {pid}"
+            body = (f"{greeting}\n\nOur records show that you accepted the review of  œ{title}  (manuscript {pid}), which is due on {due}. "
                     f"Please confirm whether you expect to submit by the deadline or whether an extension is needed.{extra}\n\n{close}")
         else:
             subject = f"Confirmation requested: review timeline for {pid}"
-            body = (f"{greeting}\n\nWe are checking the timeline for your review of â€œ{title}â€ (manuscript {pid}), due on {due}. "
+            body = (f"{greeting}\n\nWe are checking the timeline for your review of  œ{title}  (manuscript {pid}), due on {due}. "
                     f"Please confirm that you remain able to complete the report by the agreed date. If not, let us know promptly so we can consider the appropriate next step.{extra}\n\n{close}")
 
     elif task == "Thank reviewer for submitted report":
         subject = f"Thank you for your review of manuscript {pid}"
         if tone == "Collegial":
-            body = (f"{greeting}\n\nThank you very much for submitting your review of â€œ{title}â€. We appreciate the time and care you have given to the manuscript and the helpful contribution your assessment makes to the editorial process. "
+            body = (f"{greeting}\n\nThank you very much for submitting your review of  œ{title} . We appreciate the time and care you have given to the manuscript and the helpful contribution your assessment makes to the editorial process. "
                     f"{('We would be grateful if you could clarify the following point: ' + optional_note.strip()) if optional_note.strip() else 'Your contribution is greatly appreciated.'}\n\n{close}")
         elif tone == "Direct":
-            body = (f"{greeting}\n\nThis is to acknowledge receipt of your review of â€œ{title}â€ (manuscript {pid}). Thank you for submitting the report and supporting the editorial process. "
+            body = (f"{greeting}\n\nThis is to acknowledge receipt of your review of  œ{title}  (manuscript {pid}). Thank you for submitting the report and supporting the editorial process. "
                     f"{('Please clarify: ' + optional_note.strip()) if optional_note.strip() else 'No further action is required at this stage.'}\n\n{close}")
         else:
-            body = (f"{greeting}\n\nWe confirm receipt of your review of â€œ{title}â€ (manuscript {pid}). Thank you for completing the assignment. "
+            body = (f"{greeting}\n\nWe confirm receipt of your review of  œ{title}  (manuscript {pid}). Thank you for completing the assignment. "
                     f"{('We do need one clarification before proceeding: ' + optional_note.strip()) if optional_note.strip() else 'No further action is requested.'}\n\n{close}")
 
     elif task == "Acknowledge decline":
-        subject = f"Thank you for responding to our invitation â€” {pid}"
+        subject = f"Thank you for responding to our invitation  ” {pid}"
         if tone == "Collegial":
-            body = (f"{greeting}\n\nThank you for letting us know that you are unable to review â€œ{title}â€ at this time. We completely understand and appreciate your taking the time to respond. We hope there may be an opportunity to work with you on a future submission.{extra}\n\n{close}")
+            body = (f"{greeting}\n\nThank you for letting us know that you are unable to review  œ{title}  at this time. We completely understand and appreciate your taking the time to respond. We hope there may be an opportunity to work with you on a future submission.{extra}\n\n{close}")
         elif tone == "Direct":
-            body = (f"{greeting}\n\nThank you for responding to the invitation to review â€œ{title}â€ (manuscript {pid}). We have recorded that you are unavailable and will proceed with reviewer recruitment.{extra}\n\n{close}")
+            body = (f"{greeting}\n\nThank you for responding to the invitation to review  œ{title}  (manuscript {pid}). We have recorded that you are unavailable and will proceed with reviewer recruitment.{extra}\n\n{close}")
         else:
-            body = (f"{greeting}\n\nWe acknowledge your decision to decline the review invitation for â€œ{title}â€ (manuscript {pid}). Thank you for confirming your availability so that the editorial process can move forward without further follow-up.{extra}\n\n{close}")
+            body = (f"{greeting}\n\nWe acknowledge your decision to decline the review invitation for  œ{title}  (manuscript {pid}). Thank you for confirming your availability so that the editorial process can move forward without further follow-up.{extra}\n\n{close}")
 
     elif task in {"Reviewer recruitment update", "General AE status update"}:
         inv = ctx["paper"]["invitation_counts"]
         target = ctx["paper"]["target_review_count"]
         if task == "Reviewer recruitment update":
             if tone == "Collegial":
-                subject = f"A quick update on reviewer recruitment â€” {pid}"
-                body = (f"{greeting}\n\nI hope you are well. I wanted to check in on reviewer recruitment for â€œ{title}â€. The current record shows {inv['invited']} invitation(s), including {inv['accepted']} accepted, {inv['declined']} declined and {inv['pending']} awaiting a response. "
+                subject = f"A quick update on reviewer recruitment  ” {pid}"
+                body = (f"{greeting}\n\nI hope you are well. I wanted to check in on reviewer recruitment for  œ{title} . The current record shows {inv['invited']} invitation(s), including {inv['accepted']} accepted, {inv['declined']} declined and {inv['pending']} awaiting a response. "
                         f"The target is {target if target is not None else 'not recorded'} review(s). Could you let us know how recruitment is progressing and whether additional invitations or support would be helpful?{extra}\n\n{close}")
             elif tone == "Direct":
-                subject = f"Reviewer recruitment update required â€” manuscript {pid}"
-                body = (f"{greeting}\n\nFor â€œ{title}â€ (manuscript {pid}), {inv['invited']} invitation(s) have been issued: {inv['accepted']} accepted, {inv['declined']} declined and {inv['pending']} pending. The target is {target if target is not None else 'not recorded'} review(s). "
+                subject = f"Reviewer recruitment update required  ” manuscript {pid}"
+                body = (f"{greeting}\n\nFor  œ{title}  (manuscript {pid}), {inv['invited']} invitation(s) have been issued: {inv['accepted']} accepted, {inv['declined']} declined and {inv['pending']} pending. The target is {target if target is not None else 'not recorded'} review(s). "
                         f"Please confirm the additional invitations you will issue or provide an update on recruitment difficulties.{extra}\n\n{close}")
             else:
                 subject = f"Action needed: reviewer recruitment for {pid}"
-                body = (f"{greeting}\n\nReviewer recruitment for â€œ{title}â€ (manuscript {pid}) needs attention. The current panel has {inv['accepted']} accepted invitation(s), {inv['declined']} decline(s) and {inv['pending']} outstanding response(s), against a target of {target if target is not None else 'not recorded'}. "
+                body = (f"{greeting}\n\nReviewer recruitment for  œ{title}  (manuscript {pid}) needs attention. The current panel has {inv['accepted']} accepted invitation(s), {inv['declined']} decline(s) and {inv['pending']} outstanding response(s), against a target of {target if target is not None else 'not recorded'}. "
                         f"Please outline the next invitations you will send or identify the obstacle preventing recruitment so that we can agree on an immediate plan.{extra}\n\n{close}")
         else:
-            subject = f"Editorial status update requested â€” manuscript {pid}"
-            body = (f"{greeting}\n\nCould you please provide a brief update on â€œ{title}â€ (manuscript {pid})? The current stage is {paper['stage']}, with {paper['submitted_reviews']} submitted review(s) and {paper['accepted_reviews_pending']} accepted review(s) still pending. "
+            subject = f"Editorial status update requested  ” manuscript {pid}"
+            body = (f"{greeting}\n\nCould you please provide a brief update on  œ{title}  (manuscript {pid})? The current stage is {paper['stage']}, with {paper['submitted_reviews']} submitted review(s) and {paper['accepted_reviews_pending']} accepted review(s) still pending. "
                     f"Please let us know the next action you recommend and whether any support is needed from the editorial office.{extra}\n\n{close}")
 
     elif task == "Additional reviewer / disagreement":
@@ -675,15 +675,15 @@ def _compose_local(task, tone, ctx, optional_note=""):
         reason = "review coverage is below the recorded target" if coverage_gap > 0 else "the current reports show differing recommendations or assessments"
         if tone == "Collegial":
             subject = f"Your view on review coverage for {pid}"
-            body = (f"{greeting}\n\nI would appreciate your view on whether â€œ{title}â€ would benefit from another independent assessment. We currently have {results['completed_reviews']} submitted review(s), with recommendations recorded as {dist}. "
+            body = (f"{greeting}\n\nI would appreciate your view on whether  œ{title}  would benefit from another independent assessment. We currently have {results['completed_reviews']} submitted review(s), with recommendations recorded as {dist}. "
                     f"The review coverage gap is {coverage_gap if coverage_gap > 0 else 'not indicated by the recorded target'}. Given that {reason}, could you consider whether another reviewer would add useful expertise, or whether the existing reports provide enough information for your editorial judgment?{extra}\n\n{close}")
         elif tone == "Direct":
-            subject = f"Please assess need for an additional reviewer â€” {pid}"
-            body = (f"{greeting}\n\nâ€œ{title}â€ has {results['completed_reviews']} submitted review(s). Recommendation distribution: {dist}. Recorded coverage gap: {coverage_gap}. "
+            subject = f"Please assess need for an additional reviewer  ” {pid}"
+            body = (f"{greeting}\n\n œ{title}  has {results['completed_reviews']} submitted review(s). Recommendation distribution: {dist}. Recorded coverage gap: {coverage_gap}. "
                     f"Please decide whether the manuscript needs another independent review to address a coverage gap or unresolved disagreement, or whether you can proceed using the reports already received. Scores alone should not determine this decision.{extra}\n\n{close}")
         else:
             subject = f"Decision required: additional review for manuscript {pid}"
-            body = (f"{greeting}\n\nWe need to resolve whether the current review record for â€œ{title}â€ is sufficient to support an editorial recommendation. There are {results['completed_reviews']} submitted review(s), with recommendations {dist}, and a recorded coverage gap of {coverage_gap}. "
+            body = (f"{greeting}\n\nWe need to resolve whether the current review record for  œ{title}  is sufficient to support an editorial recommendation. There are {results['completed_reviews']} submitted review(s), with recommendations {dist}, and a recorded coverage gap of {coverage_gap}. "
                     f"Please confirm whether you will invite an additional independent reviewer and, if so, what expertise is needed; alternatively, confirm that the existing reports are sufficient for your assessment.{extra}\n\n{close}")
 
     elif task == "AE recommendation reminder":
@@ -693,15 +693,15 @@ def _compose_local(task, tone, ctx, optional_note=""):
         days_text = f"{days} day(s) ago" if days is not None else "date not recorded"
         if tone == "Collegial":
             subject = f"Checking in on your recommendation for {pid}"
-            body = (f"{greeting}\n\nI hope you are well. I wanted to check in on â€œ{title}â€. The required reviews appear to be available, with recommendations recorded as {dist}; the review packet was completed {days_text}. "
+            body = (f"{greeting}\n\nI hope you are well. I wanted to check in on  œ{title} . The required reviews appear to be available, with recommendations recorded as {dist}; the review packet was completed {days_text}. "
                     f"When you have had a chance to consider the reports, could you share your recommendation or let us know if any issue remains to be resolved? We appreciate the care involved in reaching a considered decision.{extra}\n\n{close}")
         elif tone == "Direct":
-            subject = f"AE recommendation requested â€” manuscript {pid}"
-            body = (f"{greeting}\n\nThe review packet for â€œ{title}â€ (manuscript {pid}) is available. It contains {results['completed_reviews']} submitted review(s), with recommendations: {dist}. The record indicates the reviews were available {days_text}. "
+            subject = f"AE recommendation requested  ” manuscript {pid}"
+            body = (f"{greeting}\n\nThe review packet for  œ{title}  (manuscript {pid}) is available. It contains {results['completed_reviews']} submitted review(s), with recommendations: {dist}. The record indicates the reviews were available {days_text}. "
                     f"Please submit your independent recommendation or identify any outstanding issue preventing completion.{extra}\n\n{close}")
         else:
             subject = f"Action required: pending AE recommendation for {pid}"
-            body = (f"{greeting}\n\nThe recommendation for â€œ{title}â€ remains outstanding despite the availability of {results['completed_reviews']} review(s) ({dist}). The review packet was completed {days_text}. "
+            body = (f"{greeting}\n\nThe recommendation for  œ{title}  remains outstanding despite the availability of {results['completed_reviews']} review(s) ({dist}). The review packet was completed {days_text}. "
                     f"Please provide your recommendation or send a clear update on the issue preventing a decision so that the manuscript does not remain stalled. The editorial judgment is, of course, yours.{extra}\n\n{close}")
 
     elif task in {"Replacement reviewer invitation", "Adjudicating reviewer invitation"}:
@@ -716,27 +716,27 @@ def _compose_local(task, tone, ctx, optional_note=""):
         if task == "Replacement reviewer invitation":
             if tone == "Collegial":
                 subject = f"Invitation to review a manuscript for our journal"
-                body = (f"Dear {candidate_name},\n\nI hope this message finds you well. We are seeking an expert to review â€œ{title}â€ (manuscript {pid}), and your expertise appears relevant to the subject. We would be delighted if you were able to provide an independent assessment. "
+                body = (f"Dear {candidate_name},\n\nI hope this message finds you well. We are seeking an expert to review  œ{title}  (manuscript {pid}), and your expertise appears relevant to the subject. We would be delighted if you were able to provide an independent assessment. "
                         f"Please let us know whether you might be available; we completely understand if your current commitments do not permit it.{extra}\n\n{close}")
             elif tone == "Direct":
                 subject = f"Review invitation: manuscript {pid}"
-                body = (f"Dear {candidate_name},\n\nWe invite you to review â€œ{title}â€ (manuscript {pid}). Please confirm whether you can accept the assignment. If available, the editorial office will provide the review materials and deadline. If you are unable to participate, please decline so that we can approach another expert.{extra}\n\n{close}")
+                body = (f"Dear {candidate_name},\n\nWe invite you to review  œ{title}  (manuscript {pid}). Please confirm whether you can accept the assignment. If available, the editorial office will provide the review materials and deadline. If you are unable to participate, please decline so that we can approach another expert.{extra}\n\n{close}")
             else:
                 subject = f"Response requested: review invitation for manuscript {pid}"
-                body = (f"Dear {candidate_name},\n\nThe journal requires an additional independent review of â€œ{title}â€ (manuscript {pid}), and we would like to invite you to undertake it. Please confirm your availability promptly so that the editorial process can proceed. If you cannot take on the assignment, a clear decline would be appreciated.{extra}\n\n{close}")
+                body = (f"Dear {candidate_name},\n\nThe journal requires an additional independent review of  œ{title}  (manuscript {pid}), and we would like to invite you to undertake it. Please confirm your availability promptly so that the editorial process can proceed. If you cannot take on the assignment, a clear decline would be appreciated.{extra}\n\n{close}")
         else:
             if tone == "Collegial":
-                subject = f"Invitation for an independent assessment â€” manuscript {pid}"
-                body = (f"Dear {candidate_name},\n\nWe would value your independent perspective on â€œ{title}â€ (manuscript {pid}). The reports received so far differ in their assessments, and we are seeking an additional expert view to help the editor evaluate the points that remain unresolved. Would you be available to provide an assessment?{extra}\n\n{close}")
+                subject = f"Invitation for an independent assessment  ” manuscript {pid}"
+                body = (f"Dear {candidate_name},\n\nWe would value your independent perspective on  œ{title}  (manuscript {pid}). The reports received so far differ in their assessments, and we are seeking an additional expert view to help the editor evaluate the points that remain unresolved. Would you be available to provide an assessment?{extra}\n\n{close}")
             elif tone == "Direct":
-                subject = f"Adjudicating review invitation â€” manuscript {pid}"
-                body = (f"Dear {candidate_name},\n\nWe invite you to provide an independent assessment of â€œ{title}â€ (manuscript {pid}). The existing reports differ in their overall evaluation. Your review would help the editor assess the disagreement and determine whether the concerns can be reconciled. Please confirm your availability.{extra}\n\n{close}")
+                subject = f"Adjudicating review invitation  ” manuscript {pid}"
+                body = (f"Dear {candidate_name},\n\nWe invite you to provide an independent assessment of  œ{title}  (manuscript {pid}). The existing reports differ in their overall evaluation. Your review would help the editor assess the disagreement and determine whether the concerns can be reconciled. Please confirm your availability.{extra}\n\n{close}")
             else:
                 subject = f"Independent assessment requested: manuscript {pid}"
-                body = (f"Dear {candidate_name},\n\nAn unresolved difference in the current assessments of â€œ{title}â€ (manuscript {pid}) is preventing the editorial team from reaching a well-supported view. We are therefore seeking an independent adjudicating assessment. Please confirm whether you can undertake this review; if not, please let us know promptly so another expert can be approached.{extra}\n\n{close}")
+                body = (f"Dear {candidate_name},\n\nAn unresolved difference in the current assessments of  œ{title}  (manuscript {pid}) is preventing the editorial team from reaching a well-supported view. We are therefore seeking an independent adjudicating assessment. Please confirm whether you can undertake this review; if not, please let us know promptly so another expert can be approached.{extra}\n\n{close}")
     else:
         subject = f"Editorial correspondence regarding manuscript {pid}"
-        body = f"{greeting}\n\nThis is a draft concerning â€œ{title}â€ (manuscript {pid}).{extra}\n\n{close}"
+        body = f"{greeting}\n\nThis is a draft concerning  œ{title}  (manuscript {pid}).{extra}\n\n{close}"
     return subject, body
 
 
@@ -879,7 +879,7 @@ def _candidate_reviewers(reviewers, assignments, paper_id, snapshot):
             workload = 0
             for _, ar in all_for_reviewer.iterrows():
                 status, _ = _assignment_status(ar, snapshot)
-                if status in {"Overdue", "Accepted â€” not due", "Accepted â€” due date missing"}:
+                if status in {"Overdue", "Accepted  ” not due", "Accepted  ” due date missing"}:
                     workload += 1
         try:
             workload = int(float(workload))
@@ -895,7 +895,7 @@ def _default_task_for_status(status):
         "Overdue": "Overdue review reminder",
         "Invitation Pending": "Invitation follow-up",
         "Invitation scheduled": "Invitation follow-up",
-        "Accepted â€” not due": "Progress check",
+        "Accepted  ” not due": "Progress check",
         "Submitted": "Thank reviewer for submitted report",
         "Declined": "Acknowledge decline",
         "No Response": "Invitation follow-up",
@@ -942,7 +942,7 @@ def render_paper_first_email_assistant(
     for _, p in papers.iterrows():
         pid = _paper_id(p[pid_col])
         title = _clean(p[title_col], "Untitled manuscript") if title_col else "Untitled manuscript"
-        label = f"{pid} â€” {title}"
+        label = f"{pid}  ” {title}"
         # Keep labels unique if duplicate titles/IDs appear.
         if label in paper_lookup:
             label = f"{label} ({len(paper_options) + 1})"
@@ -1068,7 +1068,7 @@ def render_paper_first_email_assistant(
             return
         candidate_options = {}
         for _, r in candidates.iterrows():
-            label = f"{r['ReviewerID']} â€” {r['Name']} Â· {r['Persona']} Â· active workload {r['Active workload']}"
+            label = f"{r['ReviewerID']}  ” {r['Name']} Â· {r['Persona']} Â· active workload {r['Active workload']}"
             candidate_options[label] = r.to_dict()
         # Candidates are ordered by lowest active workload; the first is the default suggestion.
         first_candidate = next(iter(candidate_options))
@@ -1107,7 +1107,7 @@ def render_paper_first_email_assistant(
     # Add summary and invitation counts to the shared context.
     invitation_counts = {
         "invited": int((assignment_view["Status"] != "Invitation scheduled").sum()) if not assignment_view.empty else 0,
-        "accepted": int((assignment_view["Status"].isin(["Overdue", "Accepted â€” not due", "Accepted â€” due date missing", "Submitted"])).sum()) if not assignment_view.empty else 0,
+        "accepted": int((assignment_view["Status"].isin(["Overdue", "Accepted  ” not due", "Accepted  ” due date missing", "Submitted"])).sum()) if not assignment_view.empty else 0,
         "declined": context["declined_invitations"],
         "pending": context["invitations_pending"],
         "no_response": context["no_response_invitations"],
@@ -1196,7 +1196,7 @@ def render_paper_first_email_assistant(
             "Subject": subject,
             "Body": body,
             "GenerationNote": draft.get("generation_note", ""),
-            "Status": "Draft only â€” not sent",
+            "Status": "Draft only  ” not sent",
         }
         pd.DataFrame([row]).to_csv(out_path, mode="a", header=not out_path.exists(), index=False, encoding="utf-8-sig")
         st.success(f"Draft saved to {out_path}. No email was sent.")

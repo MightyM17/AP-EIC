@@ -1,1 +1,2 @@
 ActionID,CreatedAt,PaperID,ActorID,Action,Reason,PriorityScore
+ACT-896b58fd,2026-11-20T13:18:05.422769,70,AE_001,Invite replacement reviewer,5 reviewer(s) declined; 2 required review(s) remain; reviewer score range is high (2.00),68.7
