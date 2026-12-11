@@ -339,227 +339,63 @@ def _spread_scatter_points(points: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def render_review_turnaround_scatter(
-    papers: pd.DataFrame,
-    assignments: pd.DataFrame,
-    reviews: pd.DataFrame,
-    snapshot,
-    recommendations: Optional[pd.DataFrame] = None,
-):
-    """Clickable beeswarm scatter with a condensed but truthfully labelled time axis.
-
-    Top-left represents manuscripts with few submitted reviews and a long
-    turnaround/age. Axis labels reflect integer reviews and true days even
-    though dot positions use jitter and sqrt spacing to prevent crowding.
-    """
-    import plotly.graph_objects as go
+# PAPER_WORKFLOW_UPDATE_V1
+def render_review_turnaround_scatter(papers, assignments, reviews, snapshot, recommendations=None):
     import streamlit as st
-
-    points = prepare_review_turnaround_points(
-        papers, assignments, reviews, snapshot, recommendations,
-    )
-    st.subheader("Submitted reviews vs. time taken")
-    st.caption(
-        "Each dot is one manuscript. The chart spreads papers with equal review "
-        "counts so you can see them individually. Colors follow review counts "
-        "from red (0) to blue (4). Both axes increase naturally. "
-        "**Few reviews + long time = top-left.** Click a dot to inspect its paper. "
-        "The time axis uses square-root spacing; tick labels and tooltips show actual days."
-    )
+    import plotly.graph_objects as go
+    from journal_paper_workflow import selected_paper_id, request_paper
+    points = prepare_review_turnaround_points(papers, assignments, reviews, snapshot, recommendations)
+    st.subheader("Manuscript turnaround vs. submitted reviews")
+    st.caption("Each dot is a manuscript. Time increases left to right; reviews increase bottom to top. Few reviews and long processing times appear at the bottom-right. Click a dot to open the manuscript in Paper POV. Small vertical offsets separate overlapping dots; hover shows exact values.")
     if points.empty:
         st.info("No manuscripts were submitted by this simulation date.")
         return
-
-    view = st.radio(
-        "Manuscripts to show",
-        ["All", "Active only", "Resolved only"],
-        horizontal=True,
-        key="review_turnaround_scope",
-    )
-    if view == "Active only":
-        points = points[points["ResolutionState"] == "Active"].copy()
-    elif view == "Resolved only":
-        points = points[points["ResolutionState"] == "Resolved"].copy()
+    scope = st.radio("Manuscripts to show", ["All", "Active only", "Resolved only"], horizontal=True, key="review_turnaround_scope")
+    if scope != "All":
+        points = points[points["ResolutionState"] == scope.split()[0]].copy()
     if points.empty:
         st.info("No manuscripts match the selected filter.")
         return
-
     points = _spread_scatter_points(points)
-    # Fixed ordered rainbow: the same review count always has the same color,
-    # including when switching between Active, Resolved and All filters.
-    review_colors = {
-        0: "#EF4444",  # Red
-        1: "#F59E0B",  # Orange
-        2: "#EAB308",  # Yellow
-        3: "#22C55E",  # Green
-        4: "#3B82F6",  # Blue
-    }
-    # Keep the full 0-4 scale even when some counts are absent. If the
-    # journal later contains more reviews, extend the axis rather than clip.
-    max_reviews = max(4, int(points["ReviewCountAsOf"].max()))
+    colors = {0:"#EF4444",1:"#F59E0B",2:"#EAB308",3:"#22C55E",4:"#3B82F6"}
     fig = go.Figure()
-
-    for count in range(max_reviews + 1):
-        sub = points[points["ReviewCountAsOf"] == count].copy()
-        color = review_colors.get(count, "#8B5CF6")  # Violet for 5+ reviews
-        label = f"{count} review" if count == 1 else f"{count} reviews"
-        # Empty groups still appear in the legend, with no plotted markers.
-        # Keeping them makes the color scale clear even if a count is absent.
+    max_reviews = max(4,int(points["ReviewCountAsOf"].max()))
+    for count in range(max_reviews+1):
+        sub = points[points["ReviewCountAsOf"] == count]
         fig.add_trace(go.Scatter(
-            x=sub["_xplot"] if not sub.empty else [None],
-            y=sub["_yplot"] if not sub.empty else [None],
-            mode="markers",
-            name=label,
-            customdata=sub[[
-                "PaperID", "PaperTitle", "ResolutionState", "TimeType",
-                "ReviewCountAsOf", "ElapsedDays", "StageAsOf",
-            ]].to_numpy(dtype=object) if not sub.empty else None,
-            marker=dict(
-                color=color, size=11, opacity=0.83,
-                line=dict(color="rgba(255,255,255,0.7)", width=0.7),
-            ),
-            selected=dict(marker=dict(size=16, opacity=1.0)),
-            unselected=dict(marker=dict(opacity=0.24)),
-            hovertemplate=(
-                "<b>%{customdata[1]}</b><br>"
-                "Paper: %{customdata[0]}<br>"
-                "Reviews submitted: %{customdata[4]}<br>"
-                "Elapsed time: %{customdata[5]:.1f} days<br>"
-                "Stage: %{customdata[6]}<br>"
-                "%{customdata[3]}<extra></extra>"
-            ),
+            x=sub["_yplot"] if not sub.empty else [None],
+            y=sub["_xplot"] if not sub.empty else [None],
+            mode="markers", name=f"{count} reviews",
+            customdata=sub[["PaperID","PaperTitle","ResolutionState","TimeType","ReviewCountAsOf","ElapsedDays","StageAsOf"]].to_numpy(dtype=object) if not sub.empty else None,
+            marker=dict(color=colors.get(count,"#8B5CF6"),size=11,opacity=.86,line=dict(width=.7,color="rgba(255,255,255,.5)")),
+            hovertemplate="<b>%{customdata[1]}</b><br>Paper: %{customdata[0]}<br>Submitted reviews: %{customdata[4]}<br>Time: %{customdata[5]:.1f} days<br>Stage: %{customdata[6]}<br>%{customdata[3]}<extra></extra>",
         ))
-
-    max_days = max(1.0, float(points["ElapsedDays"].max()))
-    # The sqrt transform expands the crowded 30–200 day region while
-    # compressing long-tail outliers. Real day ticks remain explicit.
-    candidate_days = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360,
-                      480, 600, 720, 900, 1200, 1500, 1800, 2400]
-    ticks = []
-    for day in candidate_days:
-        if day > max_days * 1.06:
-            continue
-        transformed = np.sqrt(float(day))
-        if not ticks or transformed - np.sqrt(float(ticks[-1])) >= 1.35:
+    max_days = max(1.,float(points["ElapsedDays"].max()))
+    candidates=[0,15,30,45,60,90,120,180,240,360,480,600,720,900,1200,1500,1800,2400]
+    ticks=[]
+    for day in candidates:
+        if day <= max_days*1.06 and (not ticks or np.sqrt(day)-np.sqrt(ticks[-1])>=1.35):
             ticks.append(day)
-
-    fig.update_xaxes(
-        title="Number of reviews submitted",
-        tickmode="array", tickvals=list(range(max_reviews + 1)),
-        ticktext=[str(x) for x in range(max_reviews + 1)],
-        autorange=False,
-        range=[-0.52, max_reviews + 0.52],
-        zeroline=False, showgrid=True,
-        gridcolor="rgba(140,140,140,0.18)",
-    )
-    fig.update_yaxes(
-        title="Time elapsed / turnaround (days, square-root spacing)",
-        tickmode="array",
-        tickvals=[np.sqrt(float(x)) for x in ticks],
-        ticktext=[str(x) for x in ticks],
-        autorange=False,
-        range=[-0.9, np.sqrt(max_days * 1.12)],
-        zeroline=False, showgrid=True,
-        gridcolor="rgba(140,140,140,0.18)",
-    )
-    fig.update_layout(
-        height=650,
-        hovermode="closest",
-        dragmode="select",
-        clickmode="event+select",
-        margin=dict(l=85, r=25, t=115, b=55),
-        legend=dict(orientation="h", x=0, y=1.05, yanchor="bottom",
-                    title=dict(text="Submitted reviews"), traceorder="normal",
-                    font=dict(size=11)),
-    )
-
-    picked_id = None
+    if len(ticks)<2:
+        ticks=sorted(set([0,round(max_days,1)]))
+    fig.update_xaxes(title="Time elapsed / turnaround (days; square-root spacing)",tickmode="array",tickvals=[np.sqrt(v) for v in ticks],ticktext=[str(v) for v in ticks],autorange=False,range=[-.4,np.sqrt(max_days*1.12)+.2],showgrid=True,zeroline=False)
+    fig.update_yaxes(title="Number of reviews submitted",tickmode="array",tickvals=list(range(max_reviews+1)),autorange=False,range=[-.52,max_reviews+.52],showgrid=True,zeroline=False)
+    fig.update_layout(height=620,hovermode="closest",clickmode="event+select",dragmode="pan",margin=dict(l=70,r=30,t=70,b=65),legend=dict(orientation="h",y=1.04,title_text="Submitted reviews"))
+    epoch = st.session_state.get("_journal_scatter_epoch",0)
     try:
-        state = st.plotly_chart(
-            fig,
-            use_container_width=True,
-            key="review_turnaround_clickable_scatter",
-            on_select="rerun",
-            selection_mode="points",
-        )
-        selection = getattr(state, "selection", None)
-        selected_points = getattr(selection, "points", None) if selection is not None else None
-        if selected_points:
-            item = selected_points[-1]
-            custom = item.get("customdata") if isinstance(item, dict) else getattr(item, "customdata", None)
-            if isinstance(custom, (list, tuple, np.ndarray)) and len(custom) > 0:
-                picked_id = str(custom[0])
-            else:
-                curve = int(item.get("curve_number", 0))
-                idx = int(item.get("point_index", item.get("point_number", 0)))
-                picked_id = str(fig.data[curve].customdata[idx][0])
+        state = st.plotly_chart(fig,use_container_width=True,key=f"review_turnaround_clickable_scatter_{epoch}",on_select="rerun",selection_mode="points")
     except TypeError:
-        st.plotly_chart(fig, use_container_width=True, key="review_turnaround_scatter_legacy")
-        st.caption("Update Streamlit for click selection: pip install -U streamlit")
-        options = {f"{r.PaperID} - {r.PaperTitle}": str(r.PaperID) for r in points.itertuples()}
-        fallback = st.selectbox(
-            "Choose manuscript (legacy Streamlit)",
-            [None] + list(options),
-            format_func=lambda x: x or "Select a paper",
-            key="review_turnaround_legacy_select",
-        )
-        if fallback:
-            picked_id = options[fallback]
-
-    if not picked_id:
-        st.caption("Click a marker to inspect the manuscript and open Paper POV.")
+        st.plotly_chart(fig,use_container_width=True,key=f"review_turnaround_legacy_{epoch}")
+        st.caption("Update Streamlit to enable click navigation: pip install -U streamlit")
+        options={f"{r.PaperID} - {r.PaperTitle}":str(r.PaperID) for r in points.itertuples()}
+        choice=st.selectbox("Choose manuscript",[None]+list(options),format_func=lambda v:v or "Select a manuscript",key=f"review_turnaround_fallback_{epoch}")
+        if choice:
+            request_paper(st,options[choice])
         return
-    row = points[points["PaperID"] == picked_id]
-    if row.empty:
-        return
-    paper = row.iloc[0]
-    st.markdown(f"#### Paper {paper['PaperID']}: {paper['PaperTitle']}")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Submitted reviews", int(paper["ReviewCountAsOf"]))
-    c2.metric("Time taken", f"{float(paper['ElapsedDays']):,.1f} days")
-    c3.metric("State", paper["ResolutionState"])
-    c4.metric("AE", paper["HandlingAssociateEditorID"])
-    st.write(
-        f"**Current stage:** {paper['StageAsOf']}  \n"
-        f"**EIC:** {paper['HandlingEIC_ID']}  \n"
-        f"**Time basis:** {paper['TimeType']}  \n"
-        f"**Recommended action:** {paper['RuleRecommendedAction']}"
-    )
+    chosen = selected_paper_id(state,fig)
+    if chosen is not None and chosen in set(points["PaperID"].astype(str)):
+        request_paper(st,chosen)
 
-    a = assignments.copy()
-    if "PaperID" in a.columns:
-        a["PaperID"] = a["PaperID"].astype(str).str.replace(r"\.0$", "", regex=True)
-        a = a[a["PaperID"] == picked_id].copy()
-    if not a.empty:
-        snap = pd.Timestamp(snapshot)
-        if "AssignmentStatusAsOf" not in a.columns:
-            a["AssignmentStatusAsOf"] = a.apply(_asof_status, axis=1, snap=snap)
-        show_cols = [c for c in ["ReviewerID", "AssignmentStatusAsOf", "DateReviewDue", "DateReviewSubmitted", "InviteOutcome"] if c in a.columns]
-        if show_cols:
-            st.markdown("**Reviewer assignments**")
-            st.dataframe(a[show_cols], hide_index=True, use_container_width=True)
-
-    r = reviews.copy()
-    if "PaperID" in r.columns and not r.empty:
-        r["PaperID"] = r["PaperID"].astype(str).str.replace(r"\.0$", "", regex=True)
-        r = r[r["PaperID"] == picked_id]
-        if "DateReviewSubmitted" in r.columns:
-            rd = pd.to_datetime(r["DateReviewSubmitted"], errors="coerce")
-            r = r[rd.notna() & (rd <= pd.Timestamp(snapshot))]
-        if not r.empty:
-            st.markdown("**Submitted review assessments**")
-            cols = [c for c in ["ReviewerID", "Score", "Decision", "Summary"] if c in r.columns]
-            st.dataframe(r[cols], hide_index=True, use_container_width=True)
-
-    def _open_paper():
-        st.session_state["unified_nav"] = "Paper POV"
-        st.session_state["paper_pov_select"] = f"{paper['PaperID']} — {paper['PaperTitle']}"
-
-    st.button(
-        "Open this manuscript in Paper POV",
-        on_click=_open_paper,
-        key=f"review_turnaround_open_{picked_id}",
-    )
 
 
 def prepare_reviewer_efficiency_points(

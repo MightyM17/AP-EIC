@@ -2297,15 +2297,10 @@ with st.sidebar.expander("Data provenance"):
         except Exception:
             pass
 
-nav_options = [
-    "Journal Overview",
-    "Paper POV",
-    "Reviewer POV",
-    "AE POV",
-    "EIC POV",
-    "Recommendation Center",
-    "Communications",
-]
+nav_options = ['Journal Overview', 'Paper POV', 'Reviewer POV', 'AE POV', 'EIC POV', 'Recommendation Center']
+# PAPER_WORKFLOW_UPDATE_V1
+from journal_paper_workflow import apply_pending_navigation, apply_pending_paper
+apply_pending_navigation(st)
 
 selected_tab = st.segmented_control(
     "Navigation",
@@ -2414,6 +2409,7 @@ if selected_tab == "Paper POV":
         f"{int(row.PaperID)} — {row.PaperTitle}": int(row.PaperID)
         for row in papers.sort_values("PaperID").itertuples()
     }
+    apply_pending_paper(st, paper_options)
     selected_label = st.selectbox("Select manuscript", list(paper_options.keys()), key="paper_pov_select")
     pid = paper_options[selected_label]
 
@@ -2506,6 +2502,18 @@ if selected_tab == "Paper POV":
             st.write(row.get("Relevance", ""))
             st.markdown("**Conclusion**")
             st.write(row.get("Conclusion", ""))
+
+    st.divider()
+    st.subheader('Paper communications')
+    render_paper_first_email_assistant(
+        papers=paper_state[paper_state['PaperID'].astype(str).str.replace(r'\.0$', '', regex=True) == str(pid)],
+        assignments=assignment_state,
+        reviews=reviews,
+        reviewers=reviewers,
+        snapshot=snapshot,
+        messages_file=MESSAGES_FILE,
+    )
+
 
 
 # ================================================================
@@ -2918,15 +2926,6 @@ if selected_tab == "Recommendation Center":
 # COMMUNICATIONS
 # ================================================================
 
-if selected_tab == "Communications":
-    render_paper_first_email_assistant(
-        papers=paper_state,
-        assignments=assignment_state,
-        reviews=reviews,
-        reviewers=reviewers,
-        snapshot=snapshot,
-        messages_file=MESSAGES_FILE,
-    )
 
 
 # ================================================================
